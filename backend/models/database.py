@@ -16,9 +16,9 @@ def connect_db():
         _db = _client[settings.DATABASE_NAME]
         # Test connection
         _client.admin.command("ping")
-        print(f"✓ Connected to MongoDB: {settings.DATABASE_NAME}")
+        print(f"[OK] Connected to MongoDB: {settings.DATABASE_NAME}")
     except Exception as e:
-        print(f"✗ Failed to connect to MongoDB: {e}")
+        print(f"[X] Failed to connect to MongoDB: {e}")
         raise
 
 
@@ -27,7 +27,7 @@ def disconnect_db():
     global _client
     if _client:
         _client.close()
-        print("✓ MongoDB connection closed")
+        print("[OK] MongoDB connection closed")
 
 
 def get_db():

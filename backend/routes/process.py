@@ -1,7 +1,14 @@
 from fastapi import APIRouter, HTTPException
-from models.schemas import ProcessRequest, ProcessResponse, ErrorResponse, Task, Log
+from models.schemas import (
+    ProcessRequest,
+    ProcessResponse,
+    ErrorResponse,
+    GoalEvaluation,
+    ExecutionMetadata,
+    EvaluationSummarySchema,
+    IterationDiffSchema,
+)
 from services.orchestrator import OrchestratorService
-from datetime import datetime
 
 router = APIRouter(prefix="/api", tags=["process"])
 
@@ -9,52 +16,87 @@ router = APIRouter(prefix="/api", tags=["process"])
 @router.post("/process", response_model=ProcessResponse)
 async def process(request: ProcessRequest):
     """
-    Main endpoint to process meeting transcripts and generate tasks.
+    Enhanced endpoint to process meeting transcripts with goal-driven AI pipeline.
 
-    - Receives input (meeting transcript or task description)
-    - Calls LangGraph orchestrator (parser → planner → monitor → supervisor)
-    - Supports self-correction loop with replanning
-    - Returns structured tasks with owners, priorities, deadlines
+    Features:
+    - Goal-driven task extraction
+    - Self-correction loop
+    - Disagreement detection
+    - Confidence scoring
+    - Task dependencies
+    - Full audit trail
+    - Execution timeline simulation
+    - Strategic evaluation summary
+    - Iteration improvement tracking
     """
     try:
         if not request.input or not request.input.strip():
             raise HTTPException(status_code=400, detail="Input cannot be empty")
 
-        tasks_data, logs_data = OrchestratorService.run(request.input)
+        # Run orchestrator with optional goal
+        result = OrchestratorService.run(
+            input_text=request.input,
+            goal=request.goal,
+            success_criteria=request.success_criteria,
+        )
 
-        tasks = []
-        for t in tasks_data:
-            tasks.append(
-                Task(
-                    _id=t["id"],
-                    title=t["title"],
-                    owner=t["owner"],
-                    deadline=t["deadline"],
-                    status=t["status"],
-                    priority=t["priority"],
-                    created_at=datetime.utcnow(),
-                )
+        # Build goal evaluation if present
+        goal_eval = None
+        if result.get("goal_evaluation"):
+            ge = result["goal_evaluation"]
+            goal_eval = GoalEvaluation(
+                goal=ge.get("goal", ""),
+                success_criteria=ge.get("success_criteria", ""),
+                achieved=ge.get("achieved", False),
+                score=ge.get("score", 0.0),
+                gaps=ge.get("gaps", []),
+                suggestions=ge.get("suggestions", []),
             )
 
-        logs = []
-        for l in logs_data:
-            ts = l["timestamp"]
-            if isinstance(ts, str):
-                ts = datetime.fromisoformat(ts)
-            reason = l["reason"]
-            if len(reason) > 1000:
-                reason = reason[:997] + "..."
-            logs.append(
-                Log(
-                    _id="placeholder",
-                    agent=l["agent"],
-                    action=l["action"],
-                    reason=reason,
-                    timestamp=ts,
-                )
+        # Build evaluation summary if present
+        eval_summary = None
+        if result.get("evaluation_summary"):
+            es = result["evaluation_summary"]
+            eval_summary = EvaluationSummarySchema(
+                verdict=es.get("verdict", "Unknown"),
+                core_issue=es.get("core_issue", ""),
+                biggest_risk=es.get("biggest_risk", ""),
+                recommendation=es.get("recommendation", ""),
             )
 
-        return ProcessResponse(tasks=tasks, logs=logs)
+        # Build iteration diff if present
+        iter_diff = None
+        if result.get("iteration_diff"):
+            idiff = result["iteration_diff"]
+            iter_diff = IterationDiffSchema(
+                before_snapshot=idiff.get("before_snapshot", 0),
+                after_snapshot=idiff.get("after_snapshot", 0),
+                changes=idiff.get("changes", []),
+                improvement_summary=idiff.get("improvement_summary", ""),
+                dependency_improvements=idiff.get("dependency_improvements", []),
+                owner_improvements=idiff.get("owner_improvements", []),
+            )
+
+        # Build execution metadata
+        metadata = ExecutionMetadata(
+            total_tasks=result["metadata"]["total_tasks"],
+            total_logs=result["metadata"]["total_logs"],
+            iterations=result["metadata"]["iterations"],
+            started_at=result["metadata"]["started_at"],
+            ended_at=result["metadata"]["ended_at"],
+            goal_provided=result["metadata"]["goal_provided"],
+        )
+
+        return ProcessResponse(
+            tasks=result["tasks"],
+            logs=result["logs"],
+            goal_evaluation=goal_eval,
+            evaluation_summary=eval_summary,
+            iteration_diff=iter_diff,
+            execution_timeline=result.get("execution_timeline", []),
+            disagreements=result.get("disagreements", []),
+            metadata=metadata,
+        )
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

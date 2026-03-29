@@ -46,3 +46,7 @@ mongo_data/
 
 # Logs
 *.log
+
+# Next.js build files
+.next/
+out/
